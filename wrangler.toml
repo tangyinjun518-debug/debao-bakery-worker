@@ -5,3 +5,9 @@ compatibility_date = "2026-11-17"
 [[kv_namespaces]]
 binding = "DB"
 id = "d6215de703b74018bae3040dd6f0e2da"
+[previews.ai]
+binding = "AI"
+
+[[previews.kv_namespaces]]
+binding = "DB"
+id = "d6215de703b74018bae3040dd6f0e2da"
