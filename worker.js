@@ -369,7 +369,8 @@ ${config.factoryVideo ? `<p><a class="btn" href="${esc(config.factoryVideo)}" ta
 <a class="btn" href="https://wa.me/${esc(waNumber(config))}">WhatsApp</a>
 </section>`;
   return html(pageLayout(lang, config.heroTitle || config.company, content, config, config.about, `${origin}/${lang}/`));
-}function adminPage() {
+
+function adminPage() {
   return html(`<!doctype html>
 <html>
 <head>
@@ -469,12 +470,12 @@ async function api(path,method="GET",payload){
   return result;
 }
 function safe(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-function imageUrls(){return $("images").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
+function imageUrls(){return $("images").value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);}
 function renderProductPreview(){
   const urls=imageUrls();
   $("productPreview").innerHTML=urls.map((url,i)=>'<div class="preview-item"><img src="'+safe(url)+'" alt="Product image '+(i+1)+'"><button type="button" class="red" data-remove-image="'+i+'">Remove</button></div>').join("");
   $("productPreview").querySelectorAll("[data-remove-image]").forEach(b=>b.addEventListener("click",()=>{
-    const next=imageUrls();next.splice(Number(b.dataset.removeImage),1);$("images").value=next.join("\n");renderProductPreview();
+    const next=imageUrls();next.splice(Number(b.dataset.removeImage),1);$("images").value=next.join("\\n");renderProductPreview();
   }));
 }
 async function uploadCloudinary(file){
@@ -495,7 +496,7 @@ async function uploadProductImages(){
     const urls=imageUrls();
     for(let i=0;i<files.length;i++){
       status.textContent="Uploading image "+(i+1)+" of "+files.length+"...";
-      urls.push(await uploadCloudinary(files[i]));$("images").value=urls.join("\n");renderProductPreview();
+      urls.push(await uploadCloudinary(files[i]));$("images").value=urls.join("\\n");renderProductPreview();
     }
     $("productFiles").value="";status.textContent="Upload complete. Remember to click Save Product.";
   }catch(error){status.textContent=error.message;}
@@ -550,7 +551,7 @@ function editProduct(id){
   const p=data.products.find(x=>String(x.id)===String(id));if(!p)return;
   $("pid").value=p.id;$("ptitle").value=p.title||"";$("price").value=p.price||"";
   $("desc").value=p.description||"";$("specs").value=p.specs||"";
-  $("images").value=Array.isArray(p.images)?p.images.join("\n"):"";
+  $("images").value=Array.isArray(p.images)?p.images.join("\\n"):"";
   $("video").value=p.video||"";$("formTitle").textContent="Edit Product";
   renderCategoryOptions(p.categoryId||"");renderProductPreview();$("productUploadStatus").textContent="";
   window.scrollTo({top:0,behavior:"smooth"});
@@ -615,6 +616,8 @@ catch(e){if(e.message!=="Unauthorized")console.log(e.message);}})();
 </script>
 </body>
 </html>`);
+}
+
 }function base64url(bytes){
   let binary="";
   for(const b of bytes)binary+=String.fromCharCode(b);
