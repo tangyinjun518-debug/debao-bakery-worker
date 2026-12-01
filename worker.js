@@ -368,7 +368,8 @@ ${config.factoryVideo ? `<p><a class="btn" href="${esc(config.factoryVideo)}" ta
 <p>${esc(config.email)}</p>
 <a class="btn" href="https://wa.me/${esc(waNumber(config))}">WhatsApp</a>
 </section>`;
-  return html(pageLayout(lang, config.heroTitle || config.company, content, config, config.about, `${origin}/${lang}/`));
+return html(pageLayout(lang, config.heroTitle || config.company, content, config, config.about, `${origin}/${lang}/`));
+}
 
 function adminPage() {
   return html(`<!doctype html>
@@ -618,7 +619,7 @@ catch(e){if(e.message!=="Unauthorized")console.log(e.message);}})();
 </html>`);
 }
 
-}function base64url(bytes){
+function base64url(bytes){
   let binary="";
   for(const b of bytes)binary+=String.fromCharCode(b);
   return btoa(binary).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
