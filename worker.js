@@ -508,7 +508,7 @@ async function makeToken(secret){
 async function authorized(request,env){
   if(!env.ADMIN_PASSWORD)return false;
   const cookie=request.headers.get("Cookie")||"";
-  const match=cookie.match(/(?:^|;\\s*)debao_admin=([^;]+)/);
+const match=cookie.match(/(?:^|;\s*)debao_admin=([^;]+)/);
   if(!match)return false;
   const [payload,signature]=match[1].split(".");
   if(!payload||!signature||signature!==await sign(payload,env.ADMIN_PASSWORD))return false;
