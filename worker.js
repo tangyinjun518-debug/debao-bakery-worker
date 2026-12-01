@@ -1,4 +1,3 @@
-
 const LANGS = ["en", "zh", "ms", "id", "th", "vi", "ar", "es"];
 const NAMES = { en: "English", zh: "简体中文", ms: "Bahasa Melayu", id: "Bahasa Indonesia", th: "ไทย", vi: "Tiếng Việt", ar: "العربية", es: "Español" };
 
@@ -7,7 +6,10 @@ const DEFAULT_CONFIG = {
   about: "We are a factory-direct manufacturer of commercial bakery equipment and food processing machinery in Guangzhou, China.",
   whatsapp: "8618124272578",
   email: "tangyinjun518@gmail.com",
-  factoryVideo: ""
+  factoryVideo: "",
+  heroTitle: "Commercial Bakery & Food Processing Equipment",
+  heroButton: "Explore Products",
+  heroImage: ""
 };
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({
@@ -85,7 +87,9 @@ a{color:inherit;text-decoration:none}
 .navlinks{display:flex;gap:18px;flex-wrap:wrap}
 .languages{text-align:center;background:#f5f6f8;padding:10px;font-size:13px}
 .languages a{margin:0 5px}
-.hero{text-align:center;padding:65px 6%;background:#edf2f7}
+.hero{text-align:center;padding:85px 6%;background:#edf2f7 center/cover no-repeat;color:#172b43;min-height:280px;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.hero.has-image{color:#fff;text-shadow:0 1px 4px #000}
+.hero.has-image p{color:#fff}
 .hero h1{font-size:36px;margin:0 0 12px}
 .hero p{max-width:760px;margin:0 auto 22px;color:#586879}
 .btn{display:inline-block;background:#e58b27;color:#fff;padding:11px 20px;border-radius:4px;font-weight:bold}
@@ -199,10 +203,13 @@ ${product.video ? `<p><a href="${esc(product.video)}" target="_blank" rel="noope
     return html(pageLayout(lang, title, content, config));
   }
 
-  const hero = `<section class="hero">
-<h1>${lang === "zh" ? "商用烘焙及食品加工设备" : "Commercial Bakery & Food Processing Equipment"}</h1>
+  const heroStyle = config.heroImage
+    ? ` style="background-image:linear-gradient(rgba(0,0,0,.42),rgba(0,0,0,.42)),url('${esc(config.heroImage)}')"`
+    : "";
+  const hero = `<section class="hero${config.heroImage ? " has-image" : ""}"${heroStyle}>
+<h1>${esc(config.heroTitle || (lang === "zh" ? "商用烘焙及食品加工设备" : "Commercial Bakery & Food Processing Equipment"))}</h1>
 <p>${esc(config.about)}</p>
-<a class="btn" href="#products">${lang === "zh" ? "浏览产品" : "Explore Products"}</a>
+<a class="btn" href="#products">${esc(config.heroButton || (lang === "zh" ? "浏览产品" : "Explore Products"))}</a>
 </section>`;
 
   const categoryBlock = categories.length
@@ -255,6 +262,11 @@ button.red{background:#b83232}
 .item{border-bottom:1px solid #ddd;padding:10px 0}
 .muted{font-size:12px;color:#667}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.preview{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 14px}
+.preview-item{position:relative;width:120px}
+.preview-item img{width:120px;height:90px;object-fit:cover;border:1px solid #ddd;border-radius:5px}
+.preview-item button{display:block;width:100%;margin:3px 0;padding:6px}
+.upload-status{font-size:13px;color:#1769aa;margin:5px 0 10px}
 #app{display:none}
 @media(max-width:650px){.grid{grid-template-columns:1fr}}
 </style>
@@ -279,12 +291,16 @@ button.red{background:#b83232}
 <label>Category</label><input id="cat" placeholder="Category">
 <label>Description</label><textarea id="desc"></textarea>
 <label>Specifications</label><textarea id="specs"></textarea>
-<label>Product image URLs (one URL per line)</label>
-<textarea id="images" placeholder="https://.../image1.jpg"></textarea>
+<label>Product images (you can upload from your computer or paste image URLs, one per line)</label>
+<input id="productFiles" type="file" accept="image/*" multiple>
+<button type="button" id="uploadProductBtn">Upload selected images</button>
+<div id="productUploadStatus" class="upload-status"></div>
+<div id="productPreview" class="preview"></div>
+<textarea id="images" placeholder="Image URLs will appear here, one URL per line"></textarea>
 <label>Video URL</label><input id="video">
 <button id="saveProductBtn">Save Product</button>
 <button id="newProductBtn">New Product</button>
-<p class="muted">Images are entered as public image links. No image upload service or R2 is required.</p>
+<p class="muted">Images are stored in Cloudinary. Maximum 10 MB per image; JPG, PNG, WEBP and GIF are supported.</p>
 </section>
 <section class="box">
 <h2>Categories</h2>
@@ -301,6 +317,15 @@ button.red{background:#b83232}
 <div><label>Email</label><input id="email"></div>
 </div>
 <label>Factory video URL</label><input id="factoryVideo">
+<hr>
+<h3>Homepage content</h3>
+<label>Homepage main title</label><input id="heroTitle" placeholder="Commercial Bakery & Food Processing Equipment">
+<label>Homepage button text</label><input id="heroButton" placeholder="Explore Products">
+<label>Homepage banner image</label><input id="heroFile" type="file" accept="image/*">
+<button type="button" id="uploadHeroBtn">Upload homepage banner</button>
+<div id="heroUploadStatus" class="upload-status"></div>
+<div id="heroPreview" class="preview"></div>
+<input id="heroImage" type="hidden">
 <button id="saveConfigBtn">Save Settings</button>
 </section>
 </div>
@@ -326,7 +351,56 @@ function safe(v){
 
 function clearProduct(){
   ["pid","ptitle","price","cat","desc","specs","images","video"].forEach(id=>$(id).value="");
+  $("productFiles").value="";
+  $("productUploadStatus").textContent="";
+  renderProductPreview();
   $("formTitle").textContent="Add Product";
+}
+
+function imageUrls(){
+  return $("images").value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+}
+
+function renderProductPreview(){
+  const urls=imageUrls();
+  $("productPreview").innerHTML=urls.map((url,i)=>
+    '<div class="preview-item"><img src="'+safe(url)+'" alt="Product image '+(i+1)+'"><button type="button" class="red" data-remove-image="'+i+'">Remove</button></div>'
+  ).join("");
+  $("productPreview").querySelectorAll("[data-remove-image]").forEach(button=>button.addEventListener("click",()=>{
+    const next=imageUrls();next.splice(Number(button.dataset.removeImage),1);
+    $("images").value=next.join("\\n");renderProductPreview();
+  }));
+}
+
+async function uploadCloudinary(file){
+  if(!file.type.startsWith("image/"))throw new Error("Please select image files only.");
+  if(file.size>10*1024*1024)throw new Error(file.name+" is larger than 10 MB.");
+  const body=new FormData();
+  body.append("file",file);
+  body.append("upload_preset","debao_upload");
+  const response=await fetch("https://api.cloudinary.com/v1_1/rgofqqrk/image/upload",{method:"POST",body});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.secure_url)throw new Error(result.error?.message||"Image upload failed.");
+  return result.secure_url;
+}
+
+async function uploadProductImages(){
+  const files=Array.from($("productFiles").files||[]);
+  if(!files.length){alert("Please choose image files first.");return;}
+  if(files.length+imageUrls().length>20){alert("A product can have up to 20 images.");return;}
+  const status=$("productUploadStatus");
+  status.textContent="Uploading...";
+  try{
+    const urls=imageUrls();
+    for(let i=0;i<files.length;i++){
+      status.textContent="Uploading image "+(i+1)+" of "+files.length+"...";
+      urls.push(await uploadCloudinary(files[i]));
+      $("images").value=urls.join("\\n");
+      renderProductPreview();
+    }
+    $("productFiles").value="";
+    status.textContent="Upload complete. Remember to click Save Product.";
+  }catch(error){status.textContent=error.message;}
 }
 
 function render(){
@@ -363,6 +437,28 @@ async function load(){
   $("whatsapp").value=data.config.whatsapp||"";
   $("email").value=data.config.email||"";
   $("factoryVideo").value=data.config.factoryVideo||"";
+  $("heroTitle").value=data.config.heroTitle||"Commercial Bakery & Food Processing Equipment";
+  $("heroButton").value=data.config.heroButton||"Explore Products";
+  $("heroImage").value=data.config.heroImage||"";
+  renderHeroPreview();
+  renderProductPreview();
+}
+
+function renderHeroPreview(){
+  const url=$("heroImage").value.trim();
+  $("heroPreview").innerHTML=url?'<div class="preview-item"><img src="'+safe(url)+'" alt="Homepage banner"></div>':"";
+}
+
+async function uploadHeroImage(){
+  const file=$("heroFile").files?.[0];
+  if(!file){alert("Please choose a banner image first.");return;}
+  const status=$("heroUploadStatus");status.textContent="Uploading banner...";
+  try{
+    $("heroImage").value=await uploadCloudinary(file);
+    $("heroFile").value="";
+    renderHeroPreview();
+    status.textContent="Upload complete. Remember to click Save Settings.";
+  }catch(error){status.textContent=error.message;}
 }
 
 function editProduct(id){
@@ -375,6 +471,8 @@ function editProduct(id){
   $("desc").value=p.description||"";
   $("specs").value=p.specs||"";
   $("images").value=Array.isArray(p.images)?p.images.join("\\n"):"";
+  renderProductPreview();
+  $("productUploadStatus").textContent="";
   $("video").value=p.video||"";
   $("formTitle").textContent="Edit Product";
   window.scrollTo({top:0,behavior:"smooth"});
@@ -392,7 +490,7 @@ async function saveProduct(){
     category:$("cat").value.trim(),
     description:$("desc").value.trim(),
     specs:$("specs").value.trim(),
-    images:$("images").value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean),
+    images:imageUrls(),
     video:$("video").value.trim()
   };
 
@@ -434,7 +532,10 @@ async function saveConfig(){
     about:$("about").value.trim(),
     whatsapp:$("whatsapp").value.trim(),
     email:$("email").value.trim(),
-    factoryVideo:$("factoryVideo").value.trim()
+    factoryVideo:$("factoryVideo").value.trim(),
+    heroTitle:$("heroTitle").value.trim(),
+    heroButton:$("heroButton").value.trim(),
+    heroImage:$("heroImage").value.trim()
   };
   await api("/api/admin/config","POST",config);
   await load();
@@ -461,6 +562,9 @@ $("loginBtn").addEventListener("click",login);
 $("pw").addEventListener("keydown",e=>{if(e.key==="Enter")login();});
 $("logoutBtn").addEventListener("click",logout);
 $("saveProductBtn").addEventListener("click",()=>saveProduct().catch(e=>alert(e.message)));
+$("uploadProductBtn").addEventListener("click",uploadProductImages);
+$("images").addEventListener("input",renderProductPreview);
+$("uploadHeroBtn").addEventListener("click",uploadHeroImage);
 $("newProductBtn").addEventListener("click",clearProduct);
 $("addCategoryBtn").addEventListener("click",()=>addCategory().catch(e=>alert(e.message)));
 $("saveConfigBtn").addEventListener("click",()=>saveConfig().catch(e=>alert(e.message)));
@@ -508,7 +612,7 @@ async function makeToken(secret){
 async function authorized(request,env){
   if(!env.ADMIN_PASSWORD)return false;
   const cookie=request.headers.get("Cookie")||"";
-const match=cookie.match(/(?:^|;\s*)debao_admin=([^;]+)/);
+  const match=cookie.match(/(?:^|;\s*)debao_admin=([^;]+)/);
   if(!match)return false;
   const [payload,signature]=match[1].split(".");
   if(!payload||!signature||signature!==await sign(payload,env.ADMIN_PASSWORD))return false;
