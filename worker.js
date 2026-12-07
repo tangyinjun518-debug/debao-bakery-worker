@@ -799,6 +799,32 @@ export default {
         return Response.redirect(url.origin+"/en/",302);
       }
 
+      if(url.pathname==="/oauth/meta/callback"){
+        if(request.method!=="GET"){
+          return new Response("Method Not Allowed",{
+            status:405,
+            headers:{
+              "content-type":"text/plain; charset=utf-8",
+              "cache-control":"no-store",
+              "allow":"GET"
+            }
+          });
+        }
+        const q=new URLSearchParams();
+        for(const k of ["code","state","error","error_description","error_reason"]){
+          const v=url.searchParams.get(k);
+          if(v!==null)q.set(k,v);
+        }
+        return new Response("",{
+          status:302,
+          headers:{
+            "Location":"http://127.0.0.1:47839/callback?"+q.toString(),
+            "Cache-Control":"no-store",
+            "Pragma":"no-cache"
+          }
+        });
+      }
+
       return await publicPage(env,url);
 
     }catch(error){
