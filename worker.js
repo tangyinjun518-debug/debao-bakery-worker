@@ -106,6 +106,8 @@ a{color:inherit;text-decoration:none}
 .gallery img{width:90px;height:75px;object-fit:cover}
 footer{background:#172b43;color:white;text-align:center;padding:30px 5%;margin-top:25px}
 @media(max-width:700px){.detail{grid-template-columns:1fr}.hero h1{font-size:28px}}
+.inquiry-form input,.inquiry-form textarea{padding:9px;border:1px solid #ccd3da;border-radius:4px;font:14px Arial,sans-serif}
+.inquiry-form button{background:#e58b27;color:#fff;border:0;padding:10px 14px;border-radius:4px;cursor:pointer;font-weight:bold}
 </style>
 </head>
 <body>
@@ -156,6 +158,48 @@ ${lang === "zh" ? "查看详情" : "View Details"}
 </a>
 </div>
 </article>`;
+}
+
+function inquiryForm(lang, product) {
+  const zh = lang === "zh";
+  const L = zh ? {
+    name: "姓名", email: "邮箱", phone: "电话 / WhatsApp", country: "国家/地区",
+    message: "您的需求（设备、产能、用途等）", submit: "提交询盘", thanks: "谢谢，询盘已提交，我们会尽快与您联系。"
+  } : {
+    name: "Your name", email: "Email", phone: "Phone / WhatsApp", country: "Country",
+    message: "Your requirement (equipment, capacity, usage, etc.)", submit: "Submit Inquiry", thanks: "Thank you! Your inquiry has been submitted. We will contact you soon."
+  };
+  return `<form class="inquiry-form" data-inquiry-form style="margin-top:14px;display:grid;gap:8px;max-width:420px">
+<input type="hidden" name="product" value="${esc(product)}">
+<input name="name" placeholder="${esc(L.name)}" required>
+<input name="email" placeholder="${esc(L.email)}" type="email">
+<input name="phone" placeholder="${esc(L.phone)}">
+<input name="country" placeholder="${esc(L.country)}">
+<textarea name="message" placeholder="${esc(L.message)}" required></textarea>
+<button type="submit">${esc(L.submit)}</button>
+<p class="muted inquiry-status" style="font-size:13px;color:#1769aa"></p>
+</form>
+<script>
+document.querySelectorAll("[data-inquiry-form]").forEach(function(f){
+  f.addEventListener("submit", async function(e){
+    e.preventDefault();
+    var data = Object.fromEntries(new FormData(f).entries());
+    var st = f.querySelector(".inquiry-status");
+    var btn = f.querySelector("button[type=submit]");
+    if (btn) btn.disabled = true;
+    try {
+      var r = await fetch("/api/inquiry", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+      var j = await r.json().catch(function(){ return {}; });
+      st.textContent = r.ok ? ${JSON.stringify(L.thanks)} : (j.error || "Submit failed");
+      if (r.ok) f.reset();
+    } catch (err) {
+      st.textContent = "Network error, please try again later";
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+});
+</script>`;
 }
 
 
@@ -303,6 +347,7 @@ ${categoryLink}
 ${lang === "zh" ? "询问价格" : "Send Inquiry"}
 </a>
 </p>
+${inquiryForm(lang, title)}
 ${product.video ? `<p><a href="${esc(product.video)}" target="_blank" rel="noopener">Watch Product Video</a></p>` : ""}
 </div>
 </div>
@@ -367,6 +412,7 @@ ${config.factoryVideo ? `<p><a class="btn" href="${esc(config.factoryVideo)}" ta
 <p>${esc(config.company)}</p>
 <p>${esc(config.email)}</p>
 <a class="btn" href="https://wa.me/${esc(waNumber(config))}">WhatsApp</a>
+${inquiryForm(lang, "")}
 </section>`;
 return html(pageLayout(lang, config.heroTitle || config.company, content, config, config.about, `${origin}/${lang}/`));
 }
@@ -664,8 +710,54 @@ const match=cookie.match(/(?:^|;\s*)debao_admin=([^;]+)/);
 }
 
 async function requestBody(request){
-  try{return await request.json();}
-  catch{return {};}
+  const contentType = request.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    try { return await request.json(); } catch { return {}; }
+  }
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const text = await request.text();
+    const out = {};
+    new URLSearchParams(text).forEach((value, key) => { out[key] = value; });
+    return out;
+  }
+  return {};
+}
+
+function validateInquiry(body) {
+  const name = String(body?.name ?? "").trim();
+  const email = String(body?.email ?? "").trim();
+  const phone = String(body?.phone ?? "").trim();
+  const whatsapp = String(body?.whatsapp ?? "").trim();
+  const country = String(body?.country ?? "").trim();
+  const product = String(body?.product ?? "").trim();
+  const message = String(body?.message ?? "").trim();
+  const contact = email || phone || whatsapp;
+  if (!name) return { error: "Name is required" };
+  if (!contact) return { error: "Please provide email, phone or WhatsApp" };
+  if (!product && !message) return { error: "Please provide product or message" };
+  if (name.length > 200 || email.length > 200 || phone.length > 60 || whatsapp.length > 60 || country.length > 100 || product.length > 300 || message.length > 5000) {
+    return { error: "Input is too long" };
+  }
+  return { value: { name, email, phone, whatsapp, country, product, message } };
+}
+
+// 基础防滥用限流：KV 无原子自增，属于“软限流”，
+// 高并发下可能略超限额；正式防护需 Durable Object / 网关级限流。
+async function rateLimit(env, key, limit, ttlSeconds) {
+  const k = "rate:" + key;
+  const current = await env.DB.get(k);
+  const count = current ? Number(current) : 0;
+  if (count >= limit) return false;
+  await env.DB.put(k, String(count + 1), { expirationTtl: ttlSeconds });
+  return true;
+}
+
+function inquiryKey(id, createdAt) {
+  return "inquiry:" + createdAt + ":" + id;
+}
+
+async function saveInquiry(env, record) {
+  await env.DB.put(inquiryKey(record.id, record.createdAt), JSON.stringify(record));
 }
 
 async function apiHandler(request,env,url){
@@ -687,6 +779,39 @@ async function apiHandler(request,env,url){
     return json({ok:true},200,{
       "set-cookie":"debao_admin=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"
     });
+  }
+
+  if (path === "/api/inquiry" && method === "POST") {
+    const body = await requestBody(request);
+    const result = validateInquiry(body);
+    if (result.error) return json({ error: result.error }, 400);
+    const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("x-forwarded-for") || "unknown";
+    if (!(await rateLimit(env, "inquiry:" + ip, 5, 600))) {
+      return json({ error: "Too many inquiries, please try again later" }, 429);
+    }
+    const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+    const record = { id, createdAt, source: "website", ...result.value };
+    await saveInquiry(env, record);
+    return json({ ok: true, id }, 201);
+  }
+
+  if (path === "/api/inquiries" && method === "GET") {
+    const token = env.WEBSITE_API_TOKEN;
+    if (!token) return json({ error: "WEBSITE_API_TOKEN secret is not configured" }, 500);
+    const auth = request.headers.get("Authorization") || "";
+    if (auth !== "Bearer " + token) return json({ error: "Unauthorized" }, 401);
+    const cursor = url.searchParams.get("cursor") || undefined;
+    const limit = Math.min(Number(url.searchParams.get("limit") || "50") || 50, 100);
+    const list = await env.DB.list({ prefix: "inquiry:", cursor, limit });
+    const inquiries = [];
+    for (const k of list.keys) {
+      const raw = await env.DB.get(k.name);
+      if (!raw) continue;
+      try { inquiries.push(JSON.parse(raw)); } catch {}
+    }
+    inquiries.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return json({ inquiries, nextCursor: list.list_complete ? null : (list.cursor || null) });
   }
 
   if(!await authorized(request,env))return json({error:"Unauthorized"},401);
